@@ -80,6 +80,18 @@ def _validate_platform_settings(data):
     return None
 
 
+def restart_system(request):
+    """Asks ilvo-system-manager to restart itself, with all its processes and add-ons."""
+    if request.method != 'POST':
+        return HttpResponse("Method not allowed", status=405)
+    system = redis_server.get_json_value("system")
+    system["RestartCommand"] = True
+    redis_server.set_json_value("system", system)
+    redis_server.set_value("pc.execution.notification",
+                           "The system is restarting. This page reconnects in a few seconds.")
+    return redirect(reverse('system:settings'))
+
+
 def edit_settings(request):
     if request.method == 'POST':
         filename = request.POST.get('name', '')

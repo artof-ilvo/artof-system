@@ -34,4 +34,11 @@
   </div>
 </div>
 
+<div class="d-flex justify-content-end mt-3">
+  <form method="POST" action="{% url 'system:restart_system' %}" data-busy data-confirm-label="Restart" data-confirm="Restart the system? All processes and add-ons stop and start again, so this page is unavailable for a few seconds.">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline-danger">{% include "icons/arrow-repeat.html" %} Restart system</button>
+  </form>
+</div>
+
 {% endblock %}

@@ -7,6 +7,7 @@ urlpatterns = [
     path('', views.settings, name='settings'),
     path('settings/', views.settings, name='settings'),
     path('settings/edit', views.edit_settings, name='edit_settings'),
+    path('settings/restart', views.restart_system, name='restart_system'),
     path('process/', views.processes, name='process'),
     path('process/start', views.start_process, name='start_process'),
     path('process/stop', views.stop_process, name='stop_process'),
