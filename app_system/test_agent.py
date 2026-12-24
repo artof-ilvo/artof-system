@@ -374,14 +374,16 @@ class AgentTest(SimpleTestCase):
             response = self.client.post(reverse('mcp'), body, content_type='application/json', headers={'Authorization': f'Bearer {self.token}'})
             self.assertEqual(response.json()['error']['code'], code)
 
-    def test_order_and_settings_page(self):
+    def test_order_and_pages(self):
         first, second, third = (self.propose('propose_navigation_settings', settings={'operational_velocity': 0.5}) for _ in range(3))
         self.post('reject', id=first)
         fourth = self.propose('propose_navigation_settings', settings={'operational_velocity': 0.5})
         self.post('reject', id=fourth)
         shown = [item['id'] for item in self.client.get(reverse('system:agent_state')).json()['proposals']]
         self.assertEqual(shown, [second, third, fourth, first])
-        self.assertContains(self.client.get(reverse('core:settings')), 'id="agent-proposals-card" hidden')
+        self.assertContains(self.client.get(reverse('core:agent')), 'id="agent-proposals-card"')
+        for page in ('core:settings', 'system:agent'):
+            self.assertNotContains(self.client.get(reverse(page)), 'agent-proposals-card')
 
     def test_pending_limit_and_page(self):
         for _ in range(proposals.MAX_PENDING):

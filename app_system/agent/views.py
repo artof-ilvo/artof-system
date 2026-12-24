@@ -1,4 +1,4 @@
-"""The Agent page. Everything that gives an agent more access, or changes the robot, needs the operator PIN."""
+"""The Agent tabs of the app (proposals) and the admin area (access, connecting, log). Everything that gives an agent more access, or changes the robot, needs the operator PIN."""
 import json
 
 from django.http import JsonResponse

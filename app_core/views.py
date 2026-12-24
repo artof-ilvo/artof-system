@@ -252,6 +252,10 @@ def field_duplicate(request):
     fields.duplicate_field(request.GET.get("name"))
     return redirect(reverse('core:field'))
 
+# Agent proposals
+def agent(request):
+    return render(request, "app/agent.html", context=create_context())
+
 # Settings
 def settings(request):
     # Update context

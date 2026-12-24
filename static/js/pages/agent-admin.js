@@ -1,13 +1,21 @@
-// Agent page: access, proposals, test console and log (system/agent.html).
+// Agent tab of the admin area: access, connecting, test console and log (system/agent.html).
 // Text from an agent is only ever set with textContent, never as HTML.
-import { checkSafety, element, fetchState, operatorPin, renderProposals, run, startProposals } from '../components/agent-proposals.js';
+import { element, run } from '../lib/agent.js';
 import { showError } from '../components/toast-stack.js';
 import { byId } from '../lib/dom.js';
-import { postJSON } from '../lib/http.js';
+import { get, postJSON } from '../lib/http.js';
 
 const POLL_MS = 3000;
 const urls = byId('agent-page').dataset;
+const pin = byId('agent-pin');
 let state = null;
+
+/** Like run(), and shows the new state. */
+async function act(...args) {
+    const result = await run(...args);
+    await refresh();
+    return result;
+}
 
 function render() {
     const status = byId('agent-status');
@@ -18,8 +26,6 @@ function render() {
     byId('agent-pin-help').hidden = state.has_pin;
     byId('agent-token').disabled = !state.has_pin;
     byId('agent-run').disabled = !state.enabled;
-
-    renderProposals(state.proposals);
 
     const select = byId('agent-tool');
     const names = Object.keys(state.tools);
@@ -44,7 +50,7 @@ function render() {
 
 async function refresh() {
     try {
-        state = await fetchState();
+        state = await (await get(urls.stateUrl)).json();
         render();
     } catch (error) {
         console.error(error); // e.g. while the app restarts; the next poll tries again
@@ -63,17 +69,17 @@ function showTool() {
 
 byId('agent-tool').addEventListener('change', showTool);
 byId('agent-off').addEventListener('click', (event) =>
-    run(event.currentTarget, 'Switching off', () => postJSON(urls.configureUrl, { enabled: false }), 'Agent access is off'));
+    act(event.currentTarget, 'Switching off', () => postJSON(urls.configureUrl, { enabled: false }), 'Agent access is off'));
 
 byId('agent-access').addEventListener('submit', (event) => {
     event.preventDefault();
     const form = event.currentTarget;
     const permissions = { fields: form.elements.fields.checked, parameters: form.elements.parameters.checked };
-    run(byId('agent-save'), 'Saving', () => postJSON(urls.configureUrl, { enabled: true, permissions, pin: operatorPin() }), 'Saved');
+    act(byId('agent-save'), 'Saving', () => postJSON(urls.configureUrl, { enabled: true, permissions, pin: pin.value }), 'Saved');
 });
 
 byId('agent-token').addEventListener('click', async (event) => {
-    const result = await run(event.currentTarget, 'Creating a token', () => postJSON(urls.tokenUrl, { pin: operatorPin() }));
+    const result = await act(event.currentTarget, 'Creating a token', () => postJSON(urls.tokenUrl, { pin: pin.value }));
     if (!result) return;
     const output = byId('agent-connect');
     output.hidden = false;
@@ -91,16 +97,14 @@ byId('agent-test').addEventListener('submit', async (event) => {
         showError('Reading the arguments', error);
         return;
     }
-    const result = await run(byId('agent-run'), 'The tool', () => postJSON(urls.testUrl, { tool: byId('agent-tool').value, arguments: args }));
+    const result = await act(byId('agent-run'), 'The tool', () => postJSON(urls.testUrl, { tool: byId('agent-tool').value, arguments: args }));
     output.hidden = !result;
     if (result) output.textContent = JSON.stringify(result.result, null, 2);
 });
 
-startProposals(refresh);
 await refresh();
 if (state) {
     byId('agent-allow-fields').checked = state.permissions.fields;
     byId('agent-allow-parameters').checked = state.permissions.parameters;
 }
-checkSafety().catch((error) => showError('Checking the robot', error));
 setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);

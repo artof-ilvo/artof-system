@@ -5,17 +5,23 @@
 
 <div id="agent-page"
      data-configure-url="{% url 'system:agent_configure' %}" data-token-url="{% url 'system:agent_token' %}"
-     data-test-url="{% url 'system:agent_test' %}" data-mcp-path="{% url 'mcp' %}">
+     data-state-url="{% url 'system:agent_state' %}" data-test-url="{% url 'system:agent_test' %}" data-mcp-path="{% url 'mcp' %}">
 
   <div class="page-header">
     <div>
       <h1>Agent <span class="chip" id="agent-status">…</span></h1>
-      <p class="page-subtitle">Lets Claude or another MCP client read this robot and propose changes. An agent never changes anything itself: you approve every proposal here.</p>
+      <p class="page-subtitle">Lets Claude or another MCP client read this robot and propose changes. An agent never changes anything itself: you approve every proposal on the <a href="{% url 'core:agent' %}">Agent tab of the app</a>.</p>
     </div>
     <button class="btn btn-danger" type="button" id="agent-off" hidden>{% include "icons/stop.html" %} Switch off</button>
   </div>
 
-  {% include "components/agent_proposals.html" %}
+  <div class="card mb-3">
+    <div class="card-body d-flex flex-wrap align-items-center gap-2">
+      <label class="setting-label" for="agent-pin">Operator PIN</label>
+      <input class="form-control agent-pin" type="password" id="agent-pin" autocomplete="off">
+      <span class="small text-body-secondary">Needed for every change on this page.</span>
+    </div>
+  </div>
 
   <div class="row g-3 mb-3">
     <div class="col-lg-6">
@@ -32,8 +38,9 @@
     </div>
     <div class="col-lg-6">
       <div class="card h-100">
-        <div class="card-header"><h2 class="card-title-sm m-0">Connect</h2></div>
+        <div class="card-header"><h2 class="card-title-sm m-0">Connect Claude Code or another AI tool</h2></div>
         <div class="card-body">
+          <p>Link this robot as an MCP server in your own AI tool, with your own account. The robot itself needs no AI account or API key.</p>
           <p>Each new token replaces the previous one and is shown once.</p>
           <button class="btn btn-outline-primary" type="button" id="agent-token">Create token</button>
           <pre class="agent-output mt-3" id="agent-connect" hidden></pre>
@@ -46,7 +53,7 @@
   <div class="card mb-3">
     <div class="card-header"><h2 class="card-title-sm m-0">Test</h2></div>
     <form class="card-body" id="agent-test">
-      <p>Run a tool exactly as an agent would. A <code>propose_</code> tool files a proposal above and changes nothing.</p>
+      <p>Run a tool exactly as an agent would. A <code>propose_</code> tool files a proposal in the app and changes nothing.</p>
       <label class="setting-label" for="agent-tool">Tool</label>
       <select class="form-select mb-1" id="agent-tool"></select>
       <p class="small text-body-secondary" id="agent-tool-help"></p>
@@ -66,6 +73,6 @@
   </div>
 </div>
 
-<script type="module" src="{% static 'js/pages/agent.js' %}"></script>
+<script type="module" src="{% static 'js/pages/agent-admin.js' %}"></script>
 
 {% endblock %}

@@ -40,6 +40,7 @@ urlpatterns = [
     path('field/duplicate', views.field_duplicate, name='field_duplicate'),
     path('field/delete', views.field_delete, name='field_delete'),
     path('field/delete/new', views.delete_new_field, name='delete_new_field'),
+    path('agent/', views.agent, name='agent'),
     path('settings/', views.settings, name='settings'),
     path('settings/update/hitch', views.update_hitch_settings, name='update_hitch_settings'),
     path('settings/update/navigation', views.update_navigation_settings, name='update_navigation_settings')

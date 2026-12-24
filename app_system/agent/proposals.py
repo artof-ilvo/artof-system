@@ -97,7 +97,7 @@ def _call_tool(source, name, arguments):
         for old in items[:-MAX_STORED]:
             shutil.rmtree(_backup_folder(old), ignore_errors=True)
         store.save_proposals(items[-MAX_STORED:])
-    return {**_agent_view(item), 'message': 'Waiting for the operator to approve this on the Agent page of the robot.'}
+    return {**_agent_view(item), 'message': 'Waiting for the operator to approve this on the Agent tab of the app.'}
 
 
 # Backups of a field's shapes and tasks (not its recordings)

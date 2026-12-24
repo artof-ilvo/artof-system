@@ -1,4 +1,4 @@
-{% extends "app/base.html" %} {% load static %} {% block title %}Settings{% endblock %}
+{% extends "app/base.html" %} {% block title %}Settings{% endblock %}
 {% block content %}
 
 <div class="page-header">
@@ -7,9 +7,6 @@
         <p class="page-subtitle">Changes are applied to the robot as soon as you release a slider.</p>
     </div>
 </div>
-
-{# Shown by settings.js while agent access is on #}
-{% include "components/agent_proposals.html" with title="Agent proposals" hidden=True %}
 
 <div class="row g-3">
     <div class="col-xl-5">
@@ -79,7 +76,5 @@
         </div>
     </div>
 </div>
-
-<script type="module" src="{% static 'js/pages/settings.js' %}"></script>
 
 {% endblock %}

@@ -1,0 +1,19 @@
+{% extends "app/base.html" %} {% load static %} {% block title %}Agent{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1>Agent</h1>
+    <p class="page-subtitle">Ask for a change in your own AI tool that is linked to this robot. Nothing changes on the robot until you approve the proposal here.</p>
+  </div>
+  <a class="btn btn-outline-primary" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude</a>
+</div>
+
+<div class="alert alert-info" id="agent-off" hidden>
+  Agent access is switched off. An operator can switch it on in the <a href="{% url 'system:agent' %}">admin area</a>.
+</div>
+
+{% include "components/agent_proposals.html" %}
+
+<script type="module" src="{% static 'js/pages/app-agent.js' %}"></script>
+{% endblock %}
