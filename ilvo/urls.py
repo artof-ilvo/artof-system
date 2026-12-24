@@ -18,9 +18,12 @@ from django.contrib import admin
 from django.urls import path, include
 from django.shortcuts import redirect
 
+from app_system.agent.mcp import endpoint as mcp_endpoint
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', lambda request: redirect('core:field'), name='redirect_to_app'),
     path('core/', include('app_core.urls', namespace='core')),
     path('system/', include('app_system.urls', namespace='system')),
+    path('mcp', mcp_endpoint, name='mcp'),
 ]

@@ -66,6 +66,21 @@ docker load -i <path to image tar file>
 
 
 
+## Agent access (optional)
+
+Claude, or any other MCP client, can read the robot and propose changes. It is off until you switch it on:
+
+1. Open the admin **Agent** tab, choose an operator PIN, tick what an agent may propose and press *Switch on*.
+2. Press *Create token* and run the `claude mcp add` command that appears on the computer with Claude Code.
+3. Every proposed change waits on the **Agent** tab of the app until you approve it with the PIN. It is only applied while the robot
+   software is running, no automatic mode is active and the robot stands still. Most changes can be undone there.
+
+An agent cannot drive, start automatic mode, move hitches, restart, delete fields or write Redis variables. This is not a
+certified safety function: it does not replace the emergency stop or the PLC. The PIN protects this feature only; the other
+pages and Redis itself have no login, so keep the robot on a trusted network or VPN.
+
+Forgotten PIN: remove `agent/config.json` from the ILVO directory on the robot.
+
 ## Licence
 
 This project is under the ``ILVO LICENCE``.

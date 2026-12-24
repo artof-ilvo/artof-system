@@ -35,6 +35,9 @@
               <li class="nav-item">
                 <a class="nav-link {% if page == 'monitor' %}active{% endif %}" href="{% url 'system:monitor' %}">{% include "icons/speedometer2.html" %} Monitor</a>
               </li>
+              <li class="nav-item">
+                <a class="nav-link {% if page == 'agent' %}active{% endif %}" href="{% url 'system:agent' %}">{% include "icons/robot.html" %} Agent</a>
+              </li>
             </ul>
             <ul class="navbar-nav ms-auto">
               <li class="nav-item">

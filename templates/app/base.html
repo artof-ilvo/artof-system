@@ -43,6 +43,9 @@
                 <a class="nav-link {% if page == 'applied' %}active{% endif %}" href="{% url 'core:applied' %}">{% include "icons/bullseye.html" %} Applied</a>
               </li>
               <li class="nav-item">
+                <a class="nav-link {% if page == 'agent' %}active{% endif %}" href="{% url 'core:agent' %}">{% include "icons/robot.html" %} Agent</a>
+              </li>
+              <li class="nav-item">
                 <a class="nav-link {% if page == 'settings' %}active{% endif %}" href="{% url 'core:settings' %}">{% include "icons/sliders.html" %} Settings</a>
               </li>
             </ul>
