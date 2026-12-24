@@ -237,6 +237,25 @@ class AgentTest(SimpleTestCase):
         self.post('undo', id=identifier, pin=PIN)
         self.assertEqual(tools.fingerprint(FIELD), before)
 
+    def test_shapes_with_tasks_in_one_proposal(self):
+        self.make_field()
+        hitch = next(item for item in tools.load_settings().hitches if 'continuous' in {kind.value for kind in item.types}).name.value
+        ring = [[50.9805, 3.7745], [50.9810, 3.7745], [50.9810, 3.7755], [50.9805, 3.7745]]
+        self.approve(self.propose('propose_task', field=FIELD, task='Spray', type='continuous', hitch=hitch, geometry=[ring], values=[80]))
+        before = tools.fingerprint(FIELD)
+        bigger = [[50.9803, 3.7743], [50.9815, 3.7743], [50.9815, 3.7770], [50.9803, 3.7743]]
+        for tasks in ([{'name': 'Nope', 'geometry': [bigger]}], [{'name': 'Spray', 'geometry': [bigger]}] * 2, [{'name': 'Spray'}],
+                      [{'name': 'Spray', 'geometry': [bigger, ring]}], ['Spray'], [{'name': 'Spray', 'geometry': 'x'}]):
+            self.assertFalse(self.call('propose_field_shapes', reason='x', field=FIELD, tasks=tasks)[0], tasks)
+        identifier = self.propose('propose_field_shapes', field=FIELD, traject=PATH[:2], tasks=[{'name': 'Spray', 'geometry': [bigger]}])
+        self.approve(identifier)
+        data = self.call('get_field', field=FIELD)[1]
+        self.assertEqual(len(data['traject'][0]), 2)
+        self.assertAlmostEqual(max(lng for _, lng in data['tasks'][0]['geometry'][0]), 3.7770, 6)
+        self.assertEqual(data['tasks'][0]['attribute']['values'], [80])
+        self.post('undo', id=identifier, pin=PIN)
+        self.assertEqual(tools.fingerprint(FIELD), before)
+
     def test_bad_shapes_are_refused(self):
         self.make_field()
         outside = [[50.9805, 3.775], [50.9905, 3.775]]

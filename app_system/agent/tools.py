@@ -252,9 +252,9 @@ def _check_path(path, fence):
     return []
 
 
-def plan_shapes(field, traject=None, geofence=None):
-    if traject is None and geofence is None:
-        raise AgentError('Give a traject, a geofence or both.')
+def plan_shapes(field, traject=None, geofence=None, tasks=()):
+    if traject is None and geofence is None and not tasks:
+        raise AgentError('Give a traject, a geofence, task geometry or a combination.')
     data = existing_field(field)
     new_traject, new_geofence = _shape_frames(field, traject, geofence)
     if new_traject is not None:
@@ -279,6 +279,31 @@ def plan_shapes(field, traject=None, geofence=None):
     old = {'traject': latlng_of(data.shp_traject), 'geofence': latlng_of(data.shp_geofence)}
     new = {'traject': [traject] if traject is not None else old['traject'],
            'geofence': [geofence] if geofence is not None else old['geofence']}
+
+    # Tasks in the same proposal: approving one proposal makes the others for this field out of date
+    names, area = set(), fence.geometry.union_all().buffer(0.01)
+    for task in tasks:
+        if not isinstance(task, dict) or set(task) != {'name', 'geometry'} or not isinstance(task['name'], str):
+            raise AgentError('Every task needs a name and geometry, nothing else.')
+        current = data.get_task(task['name'])
+        if current is None or task['name'] in names:
+            raise AgentError(f'Task "{task["name"]}" does not exist or is given twice.')
+        names.add(task['name'])
+        kind = current.task_info.type
+        frame, before = _task_frame(kind, task['geometry']), latlng_of(current.shp_task)
+        if len(before) not in (0, len(frame)):
+            raise AgentError(f'Task "{task["name"]}" has {len(before)} feature(s): use propose_task to change that number.')
+        text = '{} feature(s)'
+        if task_geom_type(kind) == 'Polygon':
+            text += ', {} m²'
+            size = [0 if current.shp_task.empty else round(current.shp_task.gdf.to_crs(utm_crs()).area.sum(), 1), round(frame.area.sum(), 1)]
+            old.setdefault('task', []).extend(before)
+            new.setdefault('task', []).extend(task['geometry'])
+        else:
+            size = ['', '']
+        changes.append(_change(f'Task {task["name"]}', text.format(len(before), size[0]), text.format(len(frame), size[1])))
+        if not area.covers(frame.geometry.union_all()):
+            warnings.append(f'Part of task "{task["name"]}" lies outside the geofence.')
     return {'summary': f'Change the shapes of field "{field}"', 'field': field, 'changes': changes, 'warnings': warnings,
             'preview': {'before': old, 'after': new}}
 
@@ -291,6 +316,10 @@ def apply_shapes(proposal):
         _store(data.shp_geofence, geofence)
     if traject is not None:
         _store(data.shp_traject, traject)
+    for change in arguments.get('tasks') or ():
+        task = data.get_task(change['name'])
+        _store(task.shp_task, _task_frame(task.task_info.type, change['geometry']))
+        task.shp_task.empty = False
 
 
 def _task_frame(kind, geometry):
@@ -537,8 +566,13 @@ TOOLS = {
         {'settings': {'type': 'object', 'properties': {name: {'type': 'number'} for name in NAVIGATION}, 'additionalProperties': False}},
         ['settings'], 'parameters'),
     'propose_field_shapes': _tool(
-        'Propose a new traject (driving path) and/or geofence for a field. The traject must stay inside the geofence.', plan_shapes,
-        {'field': _TEXT, 'traject': _POINTS, 'geofence': _POINTS}, ['field'], 'fields'),
+        'Propose a new traject (driving path) and/or geofence for a field, and new geometry for its existing tasks. The traject must '
+        'stay inside the geofence. Put everything that belongs together in one proposal: once one is applied, other waiting proposals '
+        'for the same field are refused.', plan_shapes,
+        {'field': _TEXT, 'traject': _POINTS, 'geofence': _POINTS,
+         'tasks': {'type': 'array', 'maxItems': MAX_TASKS, 'description': 'geometry as in propose_task', 'items': {
+             'type': 'object', 'required': ['name', 'geometry'],
+             'properties': {'name': _TEXT, 'geometry': {'type': 'array', 'items': {'type': 'array'}}}}}}, ['field'], 'fields'),
     'propose_task': _tool(
         'Propose a change to a task of a field, or a new task. Geometry: a list of [lat, lng] points for discrete and intermittent '
         'tasks, a list of polygons (each a list of [lat, lng] points) for the other types.', plan_task,
