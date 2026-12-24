@@ -8,8 +8,26 @@ on:
 
 jobs:
 
+  # Pull requests only build the image: the staging and production environments accept main only
+  build:
+    name: "Build Docker image"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+
   stage-dockerhub:
     name: "Push artof-system to Docker Hub (tag: dev)"
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -39,6 +57,7 @@ jobs:
 
   deploy-dockerhub:
     name: "Push artof-system to Docker Hub (tags: version and latest)"
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: production
