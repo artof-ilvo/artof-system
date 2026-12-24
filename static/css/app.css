@@ -1905,3 +1905,55 @@ input[type="number"] {
     font-size: .8125rem;
     word-break: break-word;
 }
+
+/* ---------------------------------------------------------------- Agent page */
+#agent-page .chip,
+#agent-page td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.agent-pin {
+    max-width: 14rem;
+}
+
+.agent-proposal {
+    padding: 1rem;
+    border: 1px solid var(--slate-200);
+    border-radius: var(--bs-border-radius);
+}
+
+.agent-output {
+    max-height: 24rem;
+    overflow: auto;
+    padding: .75rem;
+    margin-bottom: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--slate-100);
+    border-radius: var(--bs-border-radius-sm);
+}
+
+.agent-preview {
+    display: block;
+    width: 100%;
+    max-width: 32rem;
+    max-height: 20rem;
+    background: var(--slate-50);
+    border-radius: var(--bs-border-radius-sm);
+}
+
+.agent-shape {
+    fill: none;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+
+.agent-geofence { stroke: var(--danger); }
+.agent-traject { stroke: var(--brand); }
+.agent-task { stroke: var(--warning); }
+
+.agent-old {
+    stroke-dasharray: 5 4;
+    opacity: .55;
+}

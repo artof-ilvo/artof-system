@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .agent import views as agent
 
 app_name = 'system'
 
@@ -23,5 +24,14 @@ urlpatterns = [
     path('monitor/pulse', views.monitor_pulse, name='monitor_pulse'),
     path('implement/', views.implement, name='implement'),
     path('implement/edit', views.implement_edit, name='implement_edit'),
-    path('implement/remove', views.implement_remove, name='implement_remove')
+    path('implement/remove', views.implement_remove, name='implement_remove'),
+    path('agent/', agent.page, name='agent'),
+    path('agent/state', agent.state, name='agent_state'),
+    path('agent/safety', agent.safety_state, name='agent_safety'),
+    path('agent/configure', agent.configure, name='agent_configure'),
+    path('agent/token', agent.token, name='agent_token'),
+    path('agent/approve', agent.approve, name='agent_approve'),
+    path('agent/reject', agent.reject, name='agent_reject'),
+    path('agent/undo', agent.undo, name='agent_undo'),
+    path('agent/test', agent.test, name='agent_test')
 ]
