@@ -32,6 +32,7 @@ urlpatterns = [
     path('agent/token', agent.token, name='agent_token'),
     path('agent/approve', agent.approve, name='agent_approve'),
     path('agent/reject', agent.reject, name='agent_reject'),
+    path('agent/select', agent.select, name='agent_select'),
     path('agent/undo', agent.undo, name='agent_undo'),
     path('agent/test', agent.test, name='agent_test')
 ]

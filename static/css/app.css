@@ -1908,6 +1908,7 @@ input[type="number"] {
 
 /* ---------------------------------------------------------------- Agent page */
 #agent-page .chip,
+#agent-proposals-card .chip,
 #agent-page td {
     white-space: normal;
     overflow-wrap: anywhere;

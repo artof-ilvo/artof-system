@@ -4,10 +4,8 @@
 {% block content %}
 
 <div id="agent-page"
-     data-state-url="{% url 'system:agent_state' %}" data-safety-url="{% url 'system:agent_safety' %}"
      data-configure-url="{% url 'system:agent_configure' %}" data-token-url="{% url 'system:agent_token' %}"
-     data-approve-url="{% url 'system:agent_approve' %}" data-reject-url="{% url 'system:agent_reject' %}"
-     data-undo-url="{% url 'system:agent_undo' %}" data-test-url="{% url 'system:agent_test' %}" data-mcp-path="{% url 'mcp' %}">
+     data-test-url="{% url 'system:agent_test' %}" data-mcp-path="{% url 'mcp' %}">
 
   <div class="page-header">
     <div>
@@ -17,20 +15,7 @@
     <button class="btn btn-danger" type="button" id="agent-off" hidden>{% include "icons/stop.html" %} Switch off</button>
   </div>
 
-  <div class="card mb-3">
-    <div class="card-header d-flex align-items-center justify-content-between">
-      <h2 class="card-title-sm m-0">Proposals</h2>
-      <button class="btn btn-link btn-sm p-0" type="button" id="agent-safety-refresh">Check robot state</button>
-    </div>
-    <div class="card-body">
-      <div class="d-flex flex-wrap gap-2 mb-3" id="agent-safety" aria-live="polite"></div>
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <label class="setting-label" for="agent-pin">Operator PIN</label>
-        <input class="form-control agent-pin" type="password" id="agent-pin" autocomplete="off">
-      </div>
-      <div class="d-grid gap-3" id="agent-proposals"></div>
-    </div>
-  </div>
+  {% include "components/agent_proposals.html" %}
 
   <div class="row g-3 mb-3">
     <div class="col-lg-6">
@@ -39,7 +24,7 @@
         <form class="card-body" id="agent-access">
           <p class="small text-body-secondary" id="agent-pin-help">Choose the operator PIN above (at least 6 characters) when you switch this on for the first time.</p>
           <p class="mb-2">Reading is always allowed while access is on. An agent may also propose changes to:</p>
-          <div class="form-check"><input class="form-check-input" type="checkbox" id="agent-allow-fields" name="fields"><label class="form-check-label" for="agent-allow-fields">Fields: traject, geofence, tasks, copy and select</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="agent-allow-fields" name="fields"><label class="form-check-label" for="agent-allow-fields">Fields: new fields, traject, geofence, tasks, copy, select and new implements</label></div>
           <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="agent-allow-parameters" name="parameters"><label class="form-check-label" for="agent-allow-parameters">Navigation parameters: velocities, mode, path-following gains</label></div>
           <button class="btn btn-primary" type="submit" id="agent-save">Switch on</button>
         </form>

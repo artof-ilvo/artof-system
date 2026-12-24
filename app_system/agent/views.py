@@ -18,11 +18,15 @@ def page(request):
 def state(request):
     configuration = store.config()
     items = proposals.all_proposals()
+    # Waiting proposals first, in the order they were made: a later one may need an earlier one. Then the others, newest first
+    waiting = [item for item in items if item['status'] == 'pending']
+    items = waiting + [item for item in reversed(items) if item['status'] != 'pending']
     return JsonResponse({
         'enabled': configuration['enabled'], 'has_pin': bool(configuration['pin']), 'has_token': bool(configuration['token_sha256']),
         'permissions': configuration['permissions'],
-        'proposals': [{**{key: value for key, value in item.items() if key != 'arguments'}, 'can_undo': proposals.can_undo(item)}
-                      for item in reversed(items)],
+        'proposals': [{**{key: value for key, value in item.items() if key != 'arguments'}, 'can_undo': proposals.can_undo(item),
+                       'can_select': proposals.can_select(item)}
+                      for item in items],
         'tools': {name: {'description': tool['description'], 'schema': tool['schema']} for name, tool in proposals.available_tools().items()},
         'audit': store.audit_tail()})
 
@@ -77,6 +81,11 @@ def _approve(body):
     proposals.approve(body.get('id'))
 
 
+def _select(body):
+    store.require_pin(body.get('pin'))
+    proposals.select_created(body.get('id'))
+
+
 def _undo(body):
     store.require_pin(body.get('pin'))
     proposals.undo(body.get('id'))
@@ -86,5 +95,6 @@ configure = _action(_configure)
 token = _action(_token)
 approve = _action(_approve)
 undo = _action(_undo)
+select = _action(_select)
 reject = _action(lambda body: proposals.reject(body.get('id')))
 test = _action(lambda body: {'result': proposals.call_tool('test page', body.get('tool'), body.get('arguments'))})

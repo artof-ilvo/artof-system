@@ -9,6 +9,7 @@ import hashlib
 import math
 import os
 import re
+import shutil
 from copy import deepcopy
 
 import geopandas as gpd
@@ -20,6 +21,7 @@ from artof_utils.implement import implement_manager
 from artof_utils.redis_instance import redis_server
 from artof_utils.robot import robot_manager
 from artof_utils.schemas.field import Field, Fields, get_field_names
+from artof_utils.schemas.implement import Implement, Section
 from artof_utils.schemas.settings import HitchType, load_settings
 from artof_utils.schemas.task import TaskInfo
 
@@ -28,6 +30,9 @@ from app_core.utils.shapefiles import (ShapefileError, attribute_table, set_task
 from .store import AgentError
 
 MAX_POINTS = 5000
+MAX_TASKS = 20
+MAX_SECTIONS = 50
+MAX_WIDTH = 12  # m
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9 _-]{0,63}')
 SHAPE_PARTS = ('geofence', 'traject', 'tasks', 'info.json')
 
@@ -235,6 +240,18 @@ def _shape_frames(field, traject, geofence):
             _polygons([geofence]) if geofence is not None else None)
 
 
+def _check_path(path, fence):
+    """Refuses a traject that does not fit in the geofence; returns the warnings."""
+    area, line = fence.geometry.union_all(), path.geometry.union_all()
+    if line.length < 1:
+        raise AgentError('The traject is shorter than 1 m.')
+    if not area.buffer(0.01).covers(line):
+        raise AgentError('The traject would leave the geofence. Propose both together if both must change.')
+    if line.distance(area.boundary) < load_settings().robot.width / 2:
+        return ['The traject comes closer to the geofence than half the width of the robot.']
+    return []
+
+
 def plan_shapes(field, traject=None, geofence=None):
     if traject is None and geofence is None:
         raise AgentError('Give a traject, a geofence or both.')
@@ -250,15 +267,7 @@ def plan_shapes(field, traject=None, geofence=None):
     path = new_traject if new_traject is not None else None if data.shp_traject.empty else data.shp_traject.gdf.to_crs(utm_crs())
     if fence is None:
         raise AgentError('The field has no geofence yet: propose the geofence together with the traject.')
-    warnings = []
-    if path is not None:
-        area, line = fence.geometry.union_all(), path.geometry.union_all()
-        if line.length < 1:
-            raise AgentError('The traject is shorter than 1 m.')
-        if not area.buffer(0.01).covers(line):
-            raise AgentError('The traject would leave the geofence. Propose both together if both must change.')
-        if line.distance(area.boundary) < load_settings().robot.width / 2:
-            warnings.append('The traject comes closer to the geofence than half the width of the robot.')
+    warnings = _check_path(path, fence) if path is not None else []
 
     changes = []
     if new_traject is not None:
@@ -294,6 +303,39 @@ def _task_frame(kind, geometry):
     return _polygons(geometry)
 
 
+def _validation_message(error):
+    return '; '.join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
+
+
+def _task_info(name, values):
+    try:
+        return TaskInfo(name=name, **values)
+    except ValidationError as error:
+        raise AgentError(_validation_message(error))
+
+
+def _implement_names():
+    return {item.name for item in implement_manager.implements}
+
+
+def _check_hitch(info):
+    hitches = {item.name.value: item.types for item in load_settings().hitches}
+    if info.hitch.value not in hitches:
+        raise AgentError(f'This robot has no hitch {info.hitch.value}; it has {", ".join(hitches)}.')
+    if info.type not in hitches[info.hitch.value]:
+        raise AgentError(f'Hitch {info.hitch.value} does not support type {info.type.value}.')
+
+
+def _check_values(info, values, count):
+    if info.type == HitchType.HITCH:
+        raise AgentError('A hitch task has no rate or routine.')
+    if not isinstance(values, list) or len(values) != count:
+        raise AgentError(f'Give {count} values, one per feature.')
+    whole = task_geom_type(info.type) == 'Point'
+    if not all(_is_number(value) and value >= 0 and (not whole or value == int(value)) for value in values):
+        raise AgentError('A rate is a number and a routine a whole number, both 0 or more.')
+
+
 def plan_task(field, task, type=None, hitch=None, implement=None, geometry=None, values=None):
     if not NAME.fullmatch(task):
         raise AgentError('Use letters, digits, spaces, "-" and "_" for a task name.')
@@ -303,19 +345,12 @@ def plan_task(field, task, type=None, hitch=None, implement=None, geometry=None,
         raise AgentError(f'Task "{task}" does not exist: a new task needs a type, hitch and geometry.')
     old = current.task_info.model_dump(mode='json') if current else {'type': '', 'hitch': '', 'implement': ''}
     new = {key: old[key] if value is None else value for key, value in (('type', type), ('hitch', hitch), ('implement', implement))}
-    try:
-        info = TaskInfo(name=task, **new)
-    except ValidationError as error:
-        raise AgentError('; '.join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors()))
+    info = _task_info(task, new)
 
     changed = {key for key in new if new[key] != old[key]}
     if changed & {'type', 'hitch'}:
-        hitches = {item.name.value: item.types for item in load_settings().hitches}
-        if new['hitch'] not in hitches:
-            raise AgentError(f'This robot has no hitch {new["hitch"]}; it has {", ".join(hitches)}.')
-        if info.type not in hitches[new['hitch']]:
-            raise AgentError(f'Hitch {new["hitch"]} does not support type {new["type"]}.')
-    if 'implement' in changed and new['implement'] and new['implement'] not in {item.name for item in implement_manager.implements}:
+        _check_hitch(info)
+    if 'implement' in changed and new['implement'] and new['implement'] not in _implement_names():
         raise AgentError(f'Implement "{new["implement"]}" does not exist.')
     if current and geometry is None and task_geom_type(info.type) != task_geom_type(old['type']):
         raise AgentError('This type needs another kind of geometry: give the new geometry too.')
@@ -332,14 +367,8 @@ def plan_task(field, task, type=None, hitch=None, implement=None, geometry=None,
         if current and not current.shp_task.empty and len(before) != len(frame) and values is None:
             warnings.append('The number of features changes: all of them get the attributes (rate, routine) of the first one.')
     if values is not None:
-        if info.type == HitchType.HITCH:
-            raise AgentError('A hitch task has no rate or routine.')
-        count = len(geometry) if geometry is not None else len(before)
-        if len(values) != count:
-            raise AgentError(f'Give {count} values, one per feature.')
+        _check_values(info, values, len(geometry) if geometry is not None else len(before))
         whole = task_geom_type(info.type) == 'Point'
-        if not all(_is_number(value) and value >= 0 and (not whole or value == int(value)) for value in values):
-            raise AgentError('A rate is a number and a routine a whole number, both 0 or more.')
         attribute = task_attribute(current) if current else None
         changes.append(_change(f'{task}: {"routine" if whole else "rate"}', attribute['values'] if attribute else [], values))
     if not changes:
@@ -371,6 +400,95 @@ def apply_task(proposal):
     set_task_attribute(task, arguments.get('values'))
 
 
+TASK_KEYS = {'name', 'type', 'hitch', 'implement', 'geometry', 'values'}
+
+
+def plan_new_field(name, traject, geofence, tasks=()):
+    new_field_name(name)
+    path, fence = _shape_frames(name, traject, geofence)
+    warnings = _check_path(path, fence)
+    changes = [_change('New field', '', name), _change('Traject length (m)', 0, round(path.length.sum(), 1)),
+               _change('Geofence area (m²)', 0, round(fence.area.sum(), 1))]
+    if len(tasks) > MAX_TASKS:
+        raise AgentError(f'A field can get at most {MAX_TASKS} tasks at once.')
+    names, polygons, area = set(), [], fence.geometry.union_all().buffer(0.01)
+    for task in tasks:
+        if not isinstance(task, dict) or set(task) - TASK_KEYS or not {'name', 'type', 'hitch', 'geometry'} <= set(task):
+            raise AgentError('Every task needs a name, type, hitch and geometry; implement and values are optional.')
+        title, implement = task['name'], task.get('implement', '')
+        if not isinstance(title, str) or not NAME.fullmatch(title) or title in names:
+            raise AgentError('Every task needs its own name of letters, digits, spaces, "-" and "_".')
+        names.add(title)
+        info = _task_info(title, {'type': task['type'], 'hitch': task['hitch'], 'implement': implement})
+        _check_hitch(info)
+        if not isinstance(implement, str) or (implement and not NAME.fullmatch(implement)):
+            raise AgentError('An implement is a name from list_implements.')
+        if implement and implement not in _implement_names():
+            warnings.append(f'Uses the new implement "{implement}": approve that one first.')
+        frame = _task_frame(info.type, task['geometry'])
+        if task_geom_type(info.type) == 'Polygon':
+            polygons += task['geometry']
+        if not area.covers(frame.geometry.union_all()):
+            warnings.append(f'Part of task "{title}" lies outside the geofence.')
+        if task.get('values') is not None:
+            _check_values(info, task['values'], len(frame))
+        text = f'{info.type.value} on hitch {info.hitch.value}, {len(frame)} feature(s)'
+        changes.append(_change(f'Task {title}', '', f'{text}, {implement}' if implement else text))
+    return {'summary': f'Create field "{name}"', 'changes': changes, 'warnings': warnings,
+            'preview': {'before': {}, 'after': {'geofence': [geofence], 'traject': [traject], 'task': polygons}}}
+
+
+def apply_new_field(proposal):
+    arguments = proposal['arguments']
+    name, tasks = arguments['name'], arguments.get('tasks') or []
+    missing = {task['implement'] for task in tasks if task.get('implement')} - _implement_names()
+    if missing:
+        raise AgentError(f'Implement "{sorted(missing)[0]}" does not exist: approve its proposal first.')
+    try:
+        Field(name)  # creates the folder
+        apply_shapes({'arguments': {'field': name, 'traject': arguments['traject'], 'geofence': arguments['geofence']}})
+        for task in tasks:
+            apply_task({'arguments': {**{key: value for key, value in task.items() if key != 'name'}, 'field': name, 'task': task['name']}})
+    except Exception:
+        shutil.rmtree(os.path.join(paths.fields, name), ignore_errors=True)  # never leave half a field
+        raise
+
+
+def _new_implement(name, types, sections):
+    try:
+        return Implement(name=name, types=types, sections=[Section(**section) for section in sections])
+    except ValidationError as error:
+        raise AgentError(_validation_message(error))
+    except TypeError:
+        raise AgentError('Every section must be an object.')
+
+
+def plan_implement(name, types, sections):
+    if not NAME.fullmatch(name):
+        raise AgentError('Use letters, digits, spaces, "-" and "_" for an implement name (at most 64).')
+    if name in _implement_names() or os.path.exists(os.path.join(paths.implements, f'{name}.json')):
+        raise AgentError(f'Implement "{name}" already exists.')
+    if not types or not 1 <= len(sections) <= MAX_SECTIONS:
+        raise AgentError(f'An implement needs at least one type and 1 to {MAX_SECTIONS} sections.')
+    implement = _new_implement(name, types, sections)
+    changes = [_change('New implement', '', name), _change('Types', '', ', '.join(kind.value for kind in implement.types))]
+    for number, section in enumerate(implement.sections, 1):
+        position, turn = section.transform.T, section.transform.R
+        extra = [value for value in (section.link_length, section.offset) if value is not None]
+        if not all(math.isfinite(value) for value in (section.width, section.up, section.down, *position, *turn, *extra)) \
+                or len(position) != 3 or len(turn) != 3:
+            raise AgentError(f'Section {number} needs numbers, and 3 of them for T and R.')
+        if not 0 < section.width <= MAX_WIDTH or max(map(abs, position)) > MAX_WIDTH or not (0 <= section.up <= 5 and 0 <= section.down <= 5):
+            raise AgentError(f'Section {number} has a size or position that is not possible (width at most {MAX_WIDTH} m).')
+        changes.append(_change(f'Section {section.id or number}', '', f'{section.width} m wide at T {position}'))
+    return {'summary': f'Create implement "{name}"', 'changes': changes}
+
+
+def apply_implement(proposal):
+    implement = _new_implement(**proposal['arguments'])
+    implement_manager.add_implement(implement.name, implement)
+
+
 def plan_copy(field, new_name):
     existing_field(field)
     new_field_name(new_name)
@@ -393,6 +511,7 @@ def apply_select(proposal):
 _TEXT = {'type': 'string'}
 _POINTS = {'type': 'array', 'items': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2},
            'description': 'Points as [lat, lng] in WGS84 decimal degrees'}
+_VECTOR = {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3}
 _REASON = {'type': 'string', 'maxLength': 500, 'description': 'Why this change is needed; the operator reads this before approving'}
 _NOT_APPLIED = ' This only files a proposal: nothing changes until the operator approves it on the robot. Check it with get_proposal.'
 
@@ -429,6 +548,25 @@ TOOLS = {
          'values': {'type': 'array', 'items': {'type': 'number'}, 'maxItems': MAX_POINTS,
                     'description': 'Per feature: rate (continuous, cardan) or routine number (discrete, intermittent)'}},
         ['field', 'task'], 'fields'),
+    'propose_implement': _tool(
+        'Propose a new implement. A section is drawn at hitch position + T; T is [x right, y forward, z up] in m, so an implement on a '
+        'hitch that is not in the middle of the robot needs an x in the other direction to be centred. See list_implements.', plan_implement,
+        {'name': _TEXT, 'types': {'type': 'array', 'items': {'type': 'string', 'enum': [kind.value for kind in HitchType]}},
+         'sections': {'type': 'array', 'maxItems': MAX_SECTIONS, 'items': {
+             'type': 'object', 'required': ['id', 'width', 'transform'],
+             'properties': {'id': _TEXT, 'width': {'type': 'number', 'description': 'm'}, 'up': {'type': 'number'}, 'down': {'type': 'number'},
+                            'transform': {'type': 'object', 'properties': {'T': _VECTOR, 'R': _VECTOR}, 'required': ['T']}}}}},
+        ['name', 'types', 'sections'], 'fields'),
+    'propose_new_field': _tool(
+        'Propose a new field with its geofence, traject (driving path, inside the geofence) and optionally its tasks. An implement that '
+        'is proposed but not approved yet may be used: the operator approves the implement first.', plan_new_field,
+        {'name': _TEXT, 'traject': _POINTS, 'geofence': _POINTS,
+         'tasks': {'type': 'array', 'maxItems': MAX_TASKS, 'description': 'type, hitch, implement, geometry and values as in propose_task',
+                   'items': {'type': 'object', 'required': ['name', 'type', 'hitch', 'geometry'], 'properties': {
+                       'name': _TEXT, 'type': {'type': 'string', 'enum': [kind.value for kind in HitchType]}, 'hitch': _TEXT,
+                       'implement': _TEXT, 'geometry': {'type': 'array', 'items': {'type': 'array'}},
+                       'values': {'type': 'array', 'items': {'type': 'number'}}}}}},
+        ['name', 'traject', 'geofence'], 'fields'),
     'propose_copy_field': _tool('Propose a copy of a field under a new name.', plan_copy,
                                 {'field': _TEXT, 'new_name': _TEXT}, ['field', 'new_name'], 'fields'),
     'propose_select_field': _tool('Propose to make another field the active one.', plan_select, {'field': _TEXT}, ['field'], 'fields'),

@@ -72,7 +72,7 @@ Claude, or any other MCP client, can read the robot and propose changes. It is o
 
 1. Open the admin **Agent** tab, choose an operator PIN, tick what an agent may propose and press *Switch on*.
 2. Press *Create token* and run the `claude mcp add` command that appears on the computer with Claude Code.
-3. Every proposed change waits on the same tab until you approve it with the PIN. It is only applied while the robot
+3. Every proposed change waits on the same tab, and on the **Settings** page of the app, until you approve it with the PIN. It is only applied while the robot
    software is running, no automatic mode is active and the robot stands still. Most changes can be undone there.
 
 An agent cannot drive, start automatic mode, move hitches, restart, delete fields or write Redis variables. This is not a

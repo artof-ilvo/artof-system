@@ -23,6 +23,7 @@ from .agent import proposals, safety, store, tools
 
 FIELD = 'zz_agent_test'
 COPY = 'zz_agent_copy'
+IMPLEMENT = 'zz-agent-implement'
 PIN = 'test-pin-1'
 FENCE = [[50.980, 3.774], [50.982, 3.774], [50.982, 3.778], [50.980, 3.778], [50.980, 3.774]]
 PATH = [[50.9805, 3.775], [50.9815, 3.775], [50.9815, 3.777]]
@@ -57,6 +58,12 @@ class AgentTest(SimpleTestCase):
     def clean(self):
         for folder in (store.folder(), os.path.join(paths.fields, FIELD), os.path.join(paths.fields, COPY)):
             shutil.rmtree(folder, ignore_errors=True)
+        if os.path.exists(self.implement_file()):
+            os.remove(self.implement_file())
+
+    @staticmethod
+    def implement_file():
+        return os.path.join(paths.implements, f'{IMPLEMENT}.json')
 
     def beat(self, value):
         redis_server.set_json_value('robot.status', {'heartbeat': value, 'current_state': 'normal'})
@@ -76,12 +83,12 @@ class AgentTest(SimpleTestCase):
         return self.client.post(reverse('mcp'), json.dumps(body), content_type='application/json',
                                 headers={'Authorization': f'Bearer {token or self.token}', **headers})
 
-    def call(self, name, **arguments):
+    def call(self, name, /, **arguments):
         result = self.rpc('tools/call', {'name': name, 'arguments': arguments}).json()['result']
         text = result['content'][0]['text']
         return (False, text) if result['isError'] else (True, json.loads(text))
 
-    def propose(self, name, **arguments):
+    def propose(self, name, /, **arguments):
         ok, result = self.call(name, reason='test', **arguments)
         self.assertTrue(ok, result)
         return result['id']
@@ -290,6 +297,63 @@ class AgentTest(SimpleTestCase):
         for arguments in ({'type': 'discrete'}, {'values': [1, 2]}, {'values': [-1]}, {'implement': '../settings'}, {'hitch': 'XX'}, {}):
             self.assertFalse(self.call('propose_task', reason='x', field=FIELD, task='Spray', **arguments)[0], arguments)
 
+    def test_new_field_with_new_implement(self):
+        hitch = next(item for item in tools.load_settings().hitches if {'continuous', 'hitch'} <= {kind.value for kind in item.types}).name.value
+        ring = [[50.9805, 3.7745], [50.9810, 3.7745], [50.9810, 3.7755], [50.9805, 3.7745]]
+        tasks = [{'name': 'Lift', 'type': 'hitch', 'hitch': hitch, 'geometry': [ring]},
+                 {'name': 'Hoe', 'type': 'continuous', 'hitch': hitch, 'implement': IMPLEMENT, 'geometry': [ring]}]
+        section = {'id': 'S', 'width': 3, 'transform': {'T': [0.6, 0, -0.4]}}
+        implement = self.propose('propose_implement', name=IMPLEMENT, types=['continuous'], sections=[section])
+        field = self.propose('propose_new_field', name=FIELD, traject=PATH, geofence=FENCE, tasks=tasks)
+        self.assertFalse(os.path.exists(self.implement_file()))
+        self.assertIn('approve its proposal first', self.approve(field, 409)['message'])
+        self.assertFalse(os.path.exists(os.path.join(paths.fields, FIELD)))
+        self.approve(implement)
+        with open(self.implement_file()) as f:
+            self.assertEqual(json.load(f)['sections'][0]['width'], 3)
+
+        with mock.patch.object(tools, 'apply_task', side_effect=OSError('disk full')):  # nothing half remains
+            failing = self.propose('propose_new_field', name=FIELD, traject=PATH, geofence=FENCE, tasks=tasks)
+            self.approve(failing, 409)
+        self.assertFalse(os.path.exists(os.path.join(paths.fields, FIELD)))
+
+        self.approve(field)
+        data = self.call('get_field', field=FIELD)[1]
+        self.assertEqual(len(data['traject'][0]), len(PATH))
+        stored = {task['name']: task for task in data['tasks']}
+        self.assertEqual(stored['Hoe']['implement'], IMPLEMENT)
+        self.assertEqual(stored['Hoe']['attribute']['values'], [100])
+        self.assertEqual(stored['Lift']['type'], 'hitch')
+        self.assertEqual(self.post('undo', id=field, pin=PIN).status_code, 409)
+
+        # The operator can make the new field the active one, and undo that
+        def selectable():
+            return {item['id']: item['can_select'] for item in self.client.get(reverse('system:agent_state')).json()['proposals']}
+
+        self.assertEqual([key for key, value in selectable().items() if value], [field])
+        self.assertEqual(self.post('select', id=field, pin='wrong').status_code, 409)
+        redis_server.r.set('plc.monitor.state.auto', 'true')
+        self.assertIn('not in a safe state', self.post('select', id=field, pin=PIN).json()['message'])
+        redis_server.r.set('plc.monitor.state.auto', 'false')
+        self.assertEqual(redis_server.get_value('pc.field.name'), 'example')
+        self.assertFalse(any(item['status'] == 'pending' for item in store.proposals()))
+        self.assertEqual(self.post('select', id=field, pin=PIN).status_code, 200)
+        self.assertEqual(redis_server.get_value('pc.field.name'), FIELD)
+        self.assertFalse(selectable()[field])
+        self.assertEqual(self.post('undo', id=store.proposals()[-1]['id'], pin=PIN).status_code, 200)
+        self.assertEqual(redis_server.get_value('pc.field.name'), 'example')
+
+        for arguments in ({'name': FIELD}, {'name': '../zz'}, {'traject': [[50.9805, 3.775], [50.9905, 3.775]]}, {'tasks': [{'name': 'x'}]},
+                          {'tasks': [tasks[0], tasks[0]]}, {'tasks': [{**tasks[0], 'hitch': 'XX'}]}, {'tasks': [{**tasks[1], 'values': 5}]},
+                          {'tasks': [{**tasks[1], 'implement': '../settings'}]}, {'tasks': ['x']}):
+            arguments = {'name': COPY, 'traject': PATH, 'geofence': FENCE, **arguments}
+            self.assertFalse(self.call('propose_new_field', reason='x', **arguments)[0], str(arguments)[:200])
+        for arguments in ({'name': IMPLEMENT}, {'name': '../zz'}, {'sections': []}, {'sections': ['x']}, {'types': ['laser']}, {'types': []},
+                          {'sections': [{**section, 'width': 0}]}, {'sections': [{**section, 'width': 99}]},
+                          {'sections': [{**section, 'transform': {'T': [1]}}]}):
+            arguments = {'name': 'zz-other', 'types': ['continuous'], 'sections': [section], **arguments}
+            self.assertFalse(self.call('propose_implement', reason='x', **arguments)[0], arguments)
+
     def test_copy_and_select(self):
         self.approve(self.propose('propose_copy_field', field='example', new_name=COPY))
         self.assertTrue(os.path.isdir(os.path.join(paths.fields, COPY)))
@@ -309,6 +373,15 @@ class AgentTest(SimpleTestCase):
         for body, code in (('{', -32700), ('[]', -32600)):
             response = self.client.post(reverse('mcp'), body, content_type='application/json', headers={'Authorization': f'Bearer {self.token}'})
             self.assertEqual(response.json()['error']['code'], code)
+
+    def test_order_and_settings_page(self):
+        first, second, third = (self.propose('propose_navigation_settings', settings={'operational_velocity': 0.5}) for _ in range(3))
+        self.post('reject', id=first)
+        fourth = self.propose('propose_navigation_settings', settings={'operational_velocity': 0.5})
+        self.post('reject', id=fourth)
+        shown = [item['id'] for item in self.client.get(reverse('system:agent_state')).json()['proposals']]
+        self.assertEqual(shown, [second, third, fourth, first])
+        self.assertContains(self.client.get(reverse('core:settings')), 'id="agent-proposals-card" hidden')
 
     def test_pending_limit_and_page(self):
         for _ in range(proposals.MAX_PENDING):

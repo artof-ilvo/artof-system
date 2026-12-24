@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 EXPIRES_AFTER = timedelta(minutes=30)
 MAX_PENDING = 10
 MAX_STORED = 50
+NOT_UNDOABLE = ('propose_copy_field', 'propose_new_field', 'propose_implement')  # these only add something new
 
 
 def _expire(items):
@@ -161,6 +162,10 @@ def _apply(item):
         _reload_field(item)
     elif item['tool'] == 'propose_copy_field':
         _copy_field(item)
+    elif item['tool'] == 'propose_new_field':
+        tools.apply_new_field(item)
+    elif item['tool'] == 'propose_implement':
+        tools.apply_implement(item)
     else:
         _backup(item)
         try:
@@ -219,7 +224,31 @@ def reject(identifier):
 
 
 def can_undo(item):
-    return item['status'] == 'applied' and item['tool'] != 'propose_copy_field'
+    return item['status'] == 'applied' and item['tool'] not in NOT_UNDOABLE
+
+
+def _created_field(item):
+    return item['arguments']['name' if item['tool'] == 'propose_new_field' else 'new_name']
+
+
+def can_select(item):
+    """Whether the operator can make the field that this proposal created the active one."""
+    return (item['status'] == 'applied' and item['tool'] in ('propose_new_field', 'propose_copy_field')
+            and _created_field(item) in tools.get_field_names() and _created_field(item) != redis_server.get_value('pc.field.name'))
+
+
+def select_created(identifier):
+    """Selects the field that an applied proposal created, as a proposal of the operator that is approved at once (so it can be undone)."""
+    with store.lock:
+        item = _find(all_proposals(), identifier)
+        if not can_select(item):
+            raise AgentError('This field cannot be selected, or it is active already.')
+        chosen = call_tool('operator', 'propose_select_field', {'field': _created_field(item), 'reason': f'Selected after "{item["summary"]}"'})
+        try:
+            approve(chosen['id'])
+        except AgentError:
+            reject(chosen['id'])
+            raise
 
 
 def undo(identifier):

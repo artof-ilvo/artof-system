@@ -1,0 +1,17 @@
+<div class="card mb-3" id="agent-proposals-card"{% if hidden %} hidden{% endif %}
+     data-state-url="{% url 'system:agent_state' %}" data-safety-url="{% url 'system:agent_safety' %}"
+     data-approve-url="{% url 'system:agent_approve' %}" data-reject-url="{% url 'system:agent_reject' %}"
+     data-undo-url="{% url 'system:agent_undo' %}" data-select-url="{% url 'system:agent_select' %}">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <h2 class="card-title-sm m-0">{{ title|default:"Proposals" }}</h2>
+    <button class="btn btn-link btn-sm p-0" type="button" id="agent-safety-refresh">Check robot state</button>
+  </div>
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-2 mb-3" id="agent-safety" aria-live="polite"></div>
+    <div class="d-flex align-items-center gap-2 mb-3">
+      <label class="setting-label" for="agent-pin">Operator PIN</label>
+      <input class="form-control agent-pin" type="password" id="agent-pin" autocomplete="off">
+    </div>
+    <div class="d-grid gap-3" id="agent-proposals"></div>
+  </div>
+</div>
